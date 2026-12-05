@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mô phỏng — Chuyển động thẳng biến đổi đều</title>
+<style>
+:root{--c:#2a211c;--a:#c96f4a;--bg:#f7f3f0;--line:#e0d6ce;--ok:#2f7d5b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:#241c18;
+ font:16px/1.5 "Segoe UI",Roboto,Arial,sans-serif}
+header{background:var(--c);color:#fff;padding:16px}
+header h1{margin:0;font-size:20px}
+header p{margin:4px 0 0;opacity:.85;font-size:14px}
+.wrap{max-width:1000px;margin:0 auto;padding:16px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;
+ margin-bottom:14px}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+label.ctl{display:block;font-size:14px;color:#5f534b}
+label.ctl b{font-variant-numeric:tabular-nums;color:var(--a)}
+input[type=range]{width:100%}
+button{font:inherit;padding:9px 14px;border:1px solid var(--c);background:var(--c);
+ color:#fff;border-radius:8px;cursor:pointer}
+button.g{background:#fff;color:var(--c)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--a);outline-offset:2px}
+canvas{width:100%;height:auto;background:#fffdfb;border:1px solid var(--line);
+ border-radius:8px;display:block}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:right;
+ font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left}
+h2{font-size:17px;margin:0 0 10px;color:var(--c)}
+.readout{display:flex;gap:16px;flex-wrap:wrap;font-size:15px;margin:10px 0}
+.readout span b{color:var(--a);font-variant-numeric:tabular-nums}
+.q{border-left:4px solid var(--a);background:#fffdfb;padding:8px 12px;
+ border-radius:0 8px 8px 0;margin-bottom:10px}
+.q .opt{display:block;margin:4px 0;cursor:pointer}
+.q .fb{display:none;font-size:14px;margin-top:6px}
+.q.done .fb{display:block}
+.q.good .fb{color:var(--ok)}
+.q.bad .fb{color:#b23b2c}
+footer{padding:18px 16px;color:#5f534b;font-size:13px;text-align:center}
+@media (max-width:420px){header h1{font-size:18px}.readout{gap:10px}}
+</style>
+</head>
+<body>
+<header>
+<h1>Mô phỏng chuyển động thẳng biến đổi đều</h1>
+<p>Vật lí 10 · chạy hoàn toàn ngoại tuyến · kéo thanh trượt để đổi vận tốc đầu và
+gia tốc</p>
+</header>
+<div class="wrap">
+<div class="panel">
+<div class="grid">
+<div><label class="ctl">Vận tốc đầu v₀ = <b id="rv0">4</b> m/s
+<input type="range" id="v0" min="-10" max="20" step="0.5" value="4"></label></div>
+<div><label class="ctl">Gia tốc a = <b id="ra">2</b> m/s²
+<input type="range" id="ac" min="-6" max="6" step="0.25" value="2"></label></div>
+<div><label class="ctl">Thời gian khảo sát t<sub>max</sub> = <b id="rt">6</b> s
+<input type="range" id="tm" min="2" max="12" step="1" value="6"></label></div>
+<div><label class="ctl">Vị trí đầu x₀ = <b id="rx">0</b> m
+<input type="range" id="x0" min="-20" max="20" step="1" value="0"></label></div>
+</div>
+<div class="readout">
+<span>Quãng đường: <b id="sout">—</b> m</span>
+<span>Vận tốc cuối: <b id="vout">—</b> m/s</span>
+<span>Đổi chiều tại: <b id="tturn">—</b></span>
+</div>
+<button id="anim">Chạy mô phỏng</button>
+<button id="csv" class="g">Tải bảng số liệu (.csv)</button>
+<button id="top" class="g">Đưa về đầu</button>
+<p style="font-size:14px;color:#5f534b">Bảng số liệu tải về có 13 dòng, mở được
+bằng Excel hoặc LibreOffice; dùng cho hoạt động dán vào <code>sheet Thí nghiệm</code>
+và vẽ SLOPE.</p>
+</div>
+<div class="panel">
+<h2>Đồ thị vị trí x(t) và vận tốc v(t)</h2>
+<canvas id="cv" width="960" height="420" aria-label="Đồ thị x theo t và v theo t"></canvas>
+</div>
+<div class="panel">
+<h2>Bảng số liệu tại các mốc thời gian</h2>
+<div id="tbl"></div>
+</div>
+<div class="panel">
+<h2>Bốn câu tự kiểm tra</h2>
+<div id="quiz"></div>
+</div>
+</div>
+<footer>Bản mẫu kèm Sổ tay Claude cho nhà giáo. Hãy sửa tham số và câu hỏi cho khớp
+với thí nghiệm thật của tổ.</footer>
+<script>
+(function(){
+"use strict";
+var $=function(id){return document.getElementById(id);};
+var cv=$("cv"),ctx=cv.getContext("2d");
+var COL_A="#c96f4a",COL_V="#2a211c",COL_G="#2f7d5b";
+function P(){return{
+ v0:parseFloat($("v0").value),a:parseFloat($("ac").value),
+ t:parseFloat($("tm").value),x0:parseFloat($("x0").value)};}
+function X(p,t){return p.x0+p.v0*t+0.5*p.a*t*t;}
+function V(p,t){return p.v0+p.a*t;}
+function fmt(n,d){if(!isFinite(n))return"—";return n.toFixed(d===undefined?2:d);}
+function plot(limit){
+ var w=cv.width,h=cv.height,p=P(),N=200;
+ ctx.clearRect(0,0,w,h);
+ var xs=[],vs=[],ts=[];
+ for(var i=0;i<=N;i++){var t=p.t*i/N;ts.push(t);xs.push(X(p,t));vs.push(V(p,t));}
+ var loT=Math.min.apply(null,xs.concat(vs)),hiT=Math.max.apply(null,xs.concat(vs));
+ if(loT===hiT){loT-=1;hiT+=1;}
+ var pad=0.08*(hiT-loT);loT-=pad;hiT+=pad;
+ var panelW=(w-70)/2;
+ for(var k=0;k<2;k++){
+  var ox=45+k*panelW,oy=18,ph=h-70;
+  ctx.strokeStyle="#e0d6ce";ctx.lineWidth=1;
+  ctx.strokeRect(ox,oy,panelW-20,ph);
+  ctx.fillStyle="#5f534b";ctx.font="13px sans-serif";
+  ctx.fillText(k===0?"x (mét) — đồ thị là parabol":"v (m/s) — đồ thị là đường thẳng",
+   ox,oy-4);
+  var arr=k===0?xs:vs,color=k===0?COL_A:COL_V;
+  var tmin=0,tmax=p.t;
+  function px(t){return ox+(t-tmin)/(tmax||1)*(panelW-30);}
+  function py(v){return oy+ph-(v-loT)/(hiT-loT)*ph;}
+  ctx.strokeStyle="#f0e9e3";
+  for(var g=0;g<=4;g++){var yy=oy+ph*g/4;ctx.beginPath();ctx.moveTo(ox,yy);
+   ctx.lineTo(ox+panelW-20,yy);ctx.stroke();}
+  ctx.strokeStyle=color;ctx.lineWidth=2.5;ctx.beginPath();
+  var stop=limit===undefined?N:Math.round(N*limit);
+  for(var j=0;j<=stop;j++){var x=px(ts[j]),y=py(arr[j]);
+   if(j===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}
+  ctx.stroke();
+  if(k===1){ctx.strokeStyle="#c9b8ae";ctx.lineWidth=1;ctx.beginPath();
+   ctx.moveTo(ox,py(0));ctx.lineTo(ox+panelW-20,py(0));ctx.stroke();}
+  if(limit!==undefined&&limit<1){ctx.fillStyle=color;ctx.beginPath();
+   ctx.arc(px(ts[stop]),py(arr[stop]),5,0,Math.PI*2);ctx.fill();}
+ }
+}
+function table(){
+ var p=P(),rows="";
+ rows+="<table><caption class='visually-hidden'>Bảng số liệu</caption><tr><th>t (s)</th>"
+ +"<th>x (m)</th><th>v (m/s)</th><th>Nhận xét</th></tr>";
+ for(var i=0;i<=12;i++){
+  var t=p.t*i/12;
+  var note=Math.abs(V(p,t))<0.01?"đổi chiều / dừng":(V(p,t)>0?"cùng chiều dương":"ngược chiều dương");
+  rows+="<tr><td>"+fmt(t)+"</td><td>"+fmt(X(p,t))+"</td><td>"+fmt(V(p,t))+
+   "</td><td style='text-align:left'>"+note+"</td></tr>";
+ }
+ rows+="</table>";
+ $("tbl").innerHTML=rows;
+}
+function readout(){
+ var p=P(),s=X(p,p.t)-p.x0,v=V(p,p.t);
+ $("sout").textContent=fmt(s);
+ $("vout").textContent=fmt(v);
+ var tt=(p.a!==0)?(-p.v0/p.a):NaN;
+ $("tturn").textContent=(isFinite(tt)&&tt>0&&tt<p.t)?fmt(tt)+" s":"không đổi chiều";
+}
+function refresh(){
+ var p=P();
+ $("rv0").textContent=fmt(p.v0,1);
+ $("ra").textContent=fmt(p.a,2);
+ $("rt").textContent=fmt(p.t,0);
+ $("rx").textContent=fmt(p.x0,0);
+ plot();table();readout();
+}
+["v0","ac","tm","x0"].forEach(function(id){
+ $(id).addEventListener("input",refresh);});
+var playing=false,raf=null;
+function animate(){
+ if(!playing)return;
+ var t0=performance.now(),dur=2500;
+ function step(now){
+  var f=Math.min(1,(now-t0)/dur);
+  plot(f);
+  if(f<1&&playing){raf=requestAnimationFrame(step);}
+  else{playing=false;plot();}
+ }
+ raf=requestAnimationFrame(step);
+}
+$("anim").addEventListener("click",function(){
+ if(playing){playing=false;if(raf)cancelAnimationFrame(raf);plot();return;}
+ playing=true;animate();
+});
+$("top").addEventListener("click",function(){window.scrollTo(0,0);});
+$("csv").addEventListener("click",function(){
+ var p=P(),lines=["thoi_gian_s,v_tri_x_m,van_toc_v_mps"];
+ for(var i=0;i<=12;i++){var t=p.t*i/12;
+  lines.push([fmt(t),fmt(X(p,t)),fmt(V(p,t))].join(","));}
+ var blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"});
+ var a=document.createElement("a");
+ a.href=URL.createObjectURL(blob);a.download="so-lieu-cdbtd.csv";
+ document.body.appendChild(a);a.click();
+ setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},500);
+});
+var QUESTIONS=[
+ {q:"Khi a = 0, đồ thị x(t) có dạng gì?",o:["Parabol","Đường thẳng","Nằm ngang","Không xác định"],d:1,
+  f:"a = 0 thì x = x₀ + v₀t: bậc nhất theo t nên là đường thẳng."},
+ {q:"Dấu của gia tốc cho biết điều gì (với chiều dương đã chọn)?",
+  o:["Vật đi nhanh hay chậm","Vật đổi chiều hay không","Vận tốc tăng hay giảm","Quãng đường dài hay ngắn"],d:2,
+  f:"a cùng chiều v thì nhanh dần, ngược chiều v thì chậm dần."},
+ {q:"Khi nào vật đổi chiều chuyển động?",
+  o:["Khi a = 0","Khi v = 0 và a khác 0","Khi x = 0","Khi |v| lớn nhất"],d:1,
+  f:"Đổi chiều đòi hỏi v đổi dấu, tức đi qua 0; nếu a cũng bằng 0 thì vận tốc không đổi."},
+ {q:"Vật rơi tự do từ 20 m (g = 9,8). Thời gian rơi gần giá trị nào nhất?",
+  o:["1,4 s","2,0 s","2,9 s","4,1 s"],d:1,
+  f:"t = căn(2h/g) = căn(40/9,8) ≈ 2,02 s."}
+];
+function buildQuiz(){
+ var html="";
+ QUESTIONS.forEach(function(item,i){
+  html+="<div class='q' id='q"+i+"'><b>"+(i+1)+". "+item.q+"</b>";
+  item.o.forEach(function(op,k){
+   html+="<label class='opt'><input type='radio' name='qq"+i+"' value='"+k+"'> "+
+    String.fromCharCode(65+k)+". "+op+"</label>";});
+  html+="<div class='fb'></div></div>";
+ });
+ $("quiz").innerHTML=html;
+ QUESTIONS.forEach(function(item,i){
+  var el=$("q"+i);
+  el.addEventListener("change",function(){
+   var sel=el.querySelector("input:checked");
+   if(!sel)return;
+   el.classList.add("done");
+   var ok=(+sel.value===item.d);
+   el.classList.toggle("good",ok);el.classList.toggle("bad",!ok);
+   el.querySelector(".fb").textContent=(ok?"Đúng. ":"Chưa đúng. ")+item.f;
+  });
+ });
+}
+buildQuiz();refresh();
+})();
+</script>
+</body>
+</html>
